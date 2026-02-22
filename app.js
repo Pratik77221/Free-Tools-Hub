@@ -3,7 +3,7 @@
    All processing is 100% local in the browser.
    ============================================= */
 
-import { removeBackground } from '@imgly/background-removal';
+
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
@@ -19,7 +19,10 @@ const progressBar = document.getElementById('progressBar');
 const processBtn = document.getElementById('processBtn');
 const downloadBtn = document.getElementById('downloadBtn');
 const clearBtn = document.getElementById('clearBtn');
-const modelOverlay = document.getElementById('modelOverlay');
+const cropXInput = document.getElementById('cropX');
+const cropYInput = document.getElementById('cropY');
+const cropWInput = document.getElementById('cropW');
+const cropHInput = document.getElementById('cropH');
 
 // ---------- State ----------
 let images = [];      // { id, file, name, originalUrl, processedBlob, status }
@@ -98,9 +101,17 @@ function setCardStatus(img, status) {
 
 function showProcessedImage(img) {
     const preview = document.getElementById(`preview-${img.id}`);
-    preview.classList.add('transparent-bg');
     const imgEl = preview.querySelector('img');
     imgEl.src = URL.createObjectURL(img.processedBlob);
+
+    const sizeSpan = document.createElement('span');
+    sizeSpan.style.display = 'block';
+    sizeSpan.style.fontSize = '0.7rem';
+    sizeSpan.style.color = 'var(--success)';
+    sizeSpan.style.fontWeight = '600';
+    sizeSpan.style.marginTop = '4px';
+    sizeSpan.textContent = `Cropped: ${img.finalW}x${img.finalH}`;
+    preview.parentElement.querySelector('.image-card-info').appendChild(sizeSpan);
 }
 
 // ---------- File handling ----------
@@ -141,6 +152,48 @@ fileInput.addEventListener('change', () => {
     fileInput.value = '';
 });
 
+// ---------- Cropping Logic ----------
+function cropImage(file, cx, cy, cw, ch) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+
+            // Calculate final bounds to avoid cropping outside the image
+            const startX = Math.max(0, Math.min(cx, img.width));
+            const startY = Math.max(0, Math.min(cy, img.height));
+            const width = cw ? Math.min(cw, img.width - startX) : (img.width - startX);
+            const height = ch ? Math.min(ch, img.height - startY) : (img.height - startY);
+
+            if (width <= 0 || height <= 0) {
+                return reject(new Error('Invalid crop dimensions result in 0 or negative size.'));
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+
+            if (file.type === 'image/jpeg') {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, width, height);
+            }
+
+            ctx.drawImage(img, startX, startY, width, height, 0, 0, width, height);
+
+            canvas.toBlob((blob) => {
+                if (blob) resolve({ blob, finalW: width, finalH: height });
+                else reject(new Error('Canvas toBlob failed'));
+            }, file.type, 0.9);
+        };
+
+        img.onerror = () => reject(new Error('Failed to load image for cropping'));
+        img.src = url;
+    });
+}
+
 // ---------- Process button ----------
 processBtn.addEventListener('click', async () => {
     if (isProcessing) return;
@@ -151,42 +204,27 @@ processBtn.addEventListener('click', async () => {
     updateProgress();
 
     const pending = images.filter(i => i.status === 'pending');
-    let modelShown = false;
+
+    const cx = parseInt(cropXInput.value, 10) || 0;
+    const cy = parseInt(cropYInput.value, 10) || 0;
+    const cw = parseInt(cropWInput.value, 10) || null;
+    const ch = parseInt(cropHInput.value, 10) || null;
 
     for (const img of pending) {
         setCardStatus(img, 'processing');
 
         try {
-            // Show model overlay only on the first image (model loads on first call)
-            if (!modelShown) {
-                modelOverlay.classList.remove('hidden');
-                modelShown = true;
-            }
+            const result = await cropImage(img.file, cx, cy, cw, ch);
 
-            const blob = await removeBackground(img.file, {
-                progress: (key, current, total) => {
-                    // Hide model overlay once inference starts
-                    if (key === 'compute:inference' && !modelOverlay.classList.contains('hidden')) {
-                        modelOverlay.classList.add('hidden');
-                    }
-                },
-                output: { format: 'image/png', quality: 1 },
-            });
+            img.processedBlob = result.blob;
+            img.finalW = result.finalW;
+            img.finalH = result.finalH;
 
-            // Ensure overlay is hidden after first successful call
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
-
-            img.processedBlob = blob;
             setCardStatus(img, 'done');
             showProcessedImage(img);
         } catch (err) {
-            console.error(`Error processing ${img.name}:`, err);
+            console.error(`Error cropping ${img.name}:`, err);
             setCardStatus(img, 'error');
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
         }
 
         updateProgress();
@@ -208,11 +246,13 @@ downloadBtn.addEventListener('click', async () => {
         const zip = new JSZip();
         for (const img of doneImages) {
             const baseName = img.name.replace(/\.[^/.]+$/, '');
-            zip.file(`${baseName}_no_bg.png`, img.processedBlob);
+            let ext = img.file.type.split('/')[1];
+            if (ext === 'jpeg') ext = 'jpg';
+            zip.file(`${baseName}_cropped.${ext}`, img.processedBlob);
         }
 
         const content = await zip.generateAsync({ type: 'blob' });
-        saveAs(content, 'bg_removed_images.zip');
+        saveAs(content, 'cropped_images.zip');
     } catch (err) {
         console.error('Error creating ZIP:', err);
         alert('Failed to create ZIP. Check console for details.');

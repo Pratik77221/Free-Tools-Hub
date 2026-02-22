@@ -3,7 +3,7 @@
    All processing is 100% local in the browser.
    ============================================= */
 
-import { removeBackground } from '@imgly/background-removal';
+import imageCompression from 'browser-image-compression';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
@@ -19,7 +19,7 @@ const progressBar = document.getElementById('progressBar');
 const processBtn = document.getElementById('processBtn');
 const downloadBtn = document.getElementById('downloadBtn');
 const clearBtn = document.getElementById('clearBtn');
-const modelOverlay = document.getElementById('modelOverlay');
+
 
 // ---------- State ----------
 let images = [];      // { id, file, name, originalUrl, processedBlob, status }
@@ -59,6 +59,9 @@ function createCard(img) {
     card.className = 'image-card';
     card.id = `card-${img.id}`;
 
+    const originalSizeMB = (img.file.size / 1024 / 1024).toFixed(2);
+    const originalSizeStr = originalSizeMB > 0.1 ? originalSizeMB + ' MB' : (img.file.size / 1024).toFixed(1) + ' KB';
+
     card.innerHTML = `
     <div class="image-card-preview" id="preview-${img.id}">
       <img src="${img.originalUrl}" alt="${img.name}" />
@@ -67,14 +70,30 @@ function createCard(img) {
       </div>
     </div>
     <div class="image-card-info">
-      <span class="image-card-name" title="${img.name}">${img.name}</span>
-      <span class="status-badge pending" id="badge-${img.id}">
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="5"/></svg>
-      </span>
+      <div class="image-card-details">
+        <span class="image-card-name" title="${img.name}">${img.name}</span>
+        <span class="image-card-size" id="size-${img.id}">${originalSizeStr}</span>
+      </div>
+      <div class="image-card-actions">
+        <button class="btn-icon hidden" id="dl-${img.id}" title="Download">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
+        <span class="status-badge pending" id="badge-${img.id}">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="5"/></svg>
+        </span>
+      </div>
     </div>
   `;
 
     imageGrid.appendChild(card);
+
+    const dlBtn = document.getElementById(`dl-${img.id}`);
+    dlBtn.addEventListener('click', () => {
+        if (img.processedBlob) {
+            const baseName = img.name.replace(/\.[^/.]+$/, '');
+            saveAs(img.processedBlob, `${baseName}_compressed.jpg`);
+        }
+    });
 }
 
 function setCardStatus(img, status) {
@@ -98,9 +117,24 @@ function setCardStatus(img, status) {
 
 function showProcessedImage(img) {
     const preview = document.getElementById(`preview-${img.id}`);
-    preview.classList.add('transparent-bg');
     const imgEl = preview.querySelector('img');
     imgEl.src = URL.createObjectURL(img.processedBlob);
+
+    const sizeSpan = document.getElementById(`size-${img.id}`);
+    if (sizeSpan && img.processedBlob) {
+        const originalSizeMB = (img.file.size / 1024 / 1024).toFixed(2);
+        const originalSizeStr = originalSizeMB > 0.1 ? originalSizeMB + ' MB' : (img.file.size / 1024).toFixed(1) + ' KB';
+
+        const newSizeMB = (img.processedBlob.size / 1024 / 1024).toFixed(2);
+        const newSizeStr = newSizeMB > 0.1 ? newSizeMB + ' MB' : (img.processedBlob.size / 1024).toFixed(1) + ' KB';
+
+        sizeSpan.innerHTML = `<span class="size-old">${originalSizeStr}</span> &rarr; <span class="size-new">${newSizeStr}</span>`;
+    }
+
+    const dlBtn = document.getElementById(`dl-${img.id}`);
+    if (dlBtn) {
+        dlBtn.classList.remove('hidden');
+    }
 }
 
 // ---------- File handling ----------
@@ -151,32 +185,20 @@ processBtn.addEventListener('click', async () => {
     updateProgress();
 
     const pending = images.filter(i => i.status === 'pending');
-    let modelShown = false;
-
     for (const img of pending) {
         setCardStatus(img, 'processing');
 
         try {
-            // Show model overlay only on the first image (model loads on first call)
-            if (!modelShown) {
-                modelOverlay.classList.remove('hidden');
-                modelShown = true;
-            }
+            const options = {
+                maxSizeMB: 1,
+                maxWidthOrHeight: 1920,
+                useWebWorker: true,
+                onProgress: (progress) => {
+                    // Update progress conditionally if needed
+                }
+            };
 
-            const blob = await removeBackground(img.file, {
-                progress: (key, current, total) => {
-                    // Hide model overlay once inference starts
-                    if (key === 'compute:inference' && !modelOverlay.classList.contains('hidden')) {
-                        modelOverlay.classList.add('hidden');
-                    }
-                },
-                output: { format: 'image/png', quality: 1 },
-            });
-
-            // Ensure overlay is hidden after first successful call
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
+            const blob = await imageCompression(img.file, options);
 
             img.processedBlob = blob;
             setCardStatus(img, 'done');
@@ -184,9 +206,6 @@ processBtn.addEventListener('click', async () => {
         } catch (err) {
             console.error(`Error processing ${img.name}:`, err);
             setCardStatus(img, 'error');
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
         }
 
         updateProgress();
@@ -208,11 +227,11 @@ downloadBtn.addEventListener('click', async () => {
         const zip = new JSZip();
         for (const img of doneImages) {
             const baseName = img.name.replace(/\.[^/.]+$/, '');
-            zip.file(`${baseName}_no_bg.png`, img.processedBlob);
+            zip.file(`${baseName}_compressed.jpg`, img.processedBlob);
         }
 
         const content = await zip.generateAsync({ type: 'blob' });
-        saveAs(content, 'bg_removed_images.zip');
+        saveAs(content, 'compressed_images.zip');
     } catch (err) {
         console.error('Error creating ZIP:', err);
         alert('Failed to create ZIP. Check console for details.');

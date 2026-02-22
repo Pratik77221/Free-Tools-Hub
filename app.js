@@ -3,7 +3,7 @@
    All processing is 100% local in the browser.
    ============================================= */
 
-import { removeBackground } from '@imgly/background-removal';
+
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
@@ -19,7 +19,8 @@ const progressBar = document.getElementById('progressBar');
 const processBtn = document.getElementById('processBtn');
 const downloadBtn = document.getElementById('downloadBtn');
 const clearBtn = document.getElementById('clearBtn');
-const modelOverlay = document.getElementById('modelOverlay');
+const base64Input = document.getElementById('base64Input');
+const decodeBtn = document.getElementById('decodeBtn');
 
 // ---------- State ----------
 let images = [];      // { id, file, name, originalUrl, processedBlob, status }
@@ -98,9 +99,17 @@ function setCardStatus(img, status) {
 
 function showProcessedImage(img) {
     const preview = document.getElementById(`preview-${img.id}`);
-    preview.classList.add('transparent-bg');
     const imgEl = preview.querySelector('img');
-    imgEl.src = URL.createObjectURL(img.processedBlob);
+    imgEl.src = img.processedBlob ? URL.createObjectURL(img.processedBlob) : img.base64String;
+
+    const sizeSpan = document.createElement('span');
+    sizeSpan.style.display = 'block';
+    sizeSpan.style.fontSize = '0.7rem';
+    sizeSpan.style.color = 'var(--success)';
+    sizeSpan.style.fontWeight = '600';
+    sizeSpan.style.marginTop = '4px';
+    sizeSpan.textContent = img.processedBlob ? `Decoded Base64` : `Encoded Base64`;
+    preview.parentElement.querySelector('.image-card-info').appendChild(sizeSpan);
 }
 
 // ---------- File handling ----------
@@ -141,6 +150,54 @@ fileInput.addEventListener('change', () => {
     fileInput.value = '';
 });
 
+// ---------- Base64 Decode Logic ----------
+function getBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = error => reject(error);
+    });
+}
+
+decodeBtn.addEventListener('click', () => {
+    let b64Str = base64Input.value.trim();
+    if (!b64Str) return;
+
+    try {
+        if (!b64Str.startsWith('data:image')) {
+            // Attempt to guess PNG
+            b64Str = `data:image/png;base64,${b64Str}`;
+        }
+
+        const match = b64Str.match(/^data:(image\/[a-zA-Z+]+);base64,(.+)$/);
+        if (!match) throw new Error('Invalid Base64 image string');
+
+        const mime = match[1];
+        const bstr = atob(match[2]);
+        let n = bstr.length;
+        const u8arr = new Uint8Array(n);
+        while (n--) {
+            u8arr[n] = bstr.charCodeAt(n);
+        }
+
+        const file = new File([u8arr], `decoded_${Date.now()}.${mime.split('/')[1]}`, { type: mime });
+        addFiles([file]);
+        base64Input.value = '';
+
+        // Auto-mark as done since it's already decoded image
+        const imgObj = images[images.length - 1];
+        imgObj.status = 'done';
+        imgObj.processedBlob = file;
+        showProcessedImage(imgObj);
+        updateProgress();
+        updateButtons();
+    } catch (e) {
+        alert('Failed to decode Base64 string. Please make sure it is a valid base64 image string.');
+        console.error(e);
+    }
+});
+
 // ---------- Process button ----------
 processBtn.addEventListener('click', async () => {
     if (isProcessing) return;
@@ -151,42 +208,19 @@ processBtn.addEventListener('click', async () => {
     updateProgress();
 
     const pending = images.filter(i => i.status === 'pending');
-    let modelShown = false;
 
     for (const img of pending) {
         setCardStatus(img, 'processing');
 
         try {
-            // Show model overlay only on the first image (model loads on first call)
-            if (!modelShown) {
-                modelOverlay.classList.remove('hidden');
-                modelShown = true;
-            }
-
-            const blob = await removeBackground(img.file, {
-                progress: (key, current, total) => {
-                    // Hide model overlay once inference starts
-                    if (key === 'compute:inference' && !modelOverlay.classList.contains('hidden')) {
-                        modelOverlay.classList.add('hidden');
-                    }
-                },
-                output: { format: 'image/png', quality: 1 },
-            });
-
-            // Ensure overlay is hidden after first successful call
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
-
-            img.processedBlob = blob;
+            // To encode, we just ensure we have the base64 string
+            const b64 = await getBase64(img.file);
+            img.base64String = b64;
             setCardStatus(img, 'done');
             showProcessedImage(img);
         } catch (err) {
-            console.error(`Error processing ${img.name}:`, err);
+            console.error(`Error encoding ${img.name}:`, err);
             setCardStatus(img, 'error');
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
         }
 
         updateProgress();
@@ -208,11 +242,19 @@ downloadBtn.addEventListener('click', async () => {
         const zip = new JSZip();
         for (const img of doneImages) {
             const baseName = img.name.replace(/\.[^/.]+$/, '');
-            zip.file(`${baseName}_no_bg.png`, img.processedBlob);
+            if (img.base64String) {
+                // If it was encoded, save as .txt
+                zip.file(`${baseName}_base64.txt`, img.base64String);
+            } else if (img.processedBlob) {
+                // If it was decoded, save as image
+                let ext = img.file.type.split('/')[1];
+                if (ext === 'jpeg') ext = 'jpg';
+                zip.file(`${baseName}_decoded.${ext}`, img.processedBlob);
+            }
         }
 
         const content = await zip.generateAsync({ type: 'blob' });
-        saveAs(content, 'bg_removed_images.zip');
+        saveAs(content, 'base64_results.zip');
     } catch (err) {
         console.error('Error creating ZIP:', err);
         alert('Failed to create ZIP. Check console for details.');

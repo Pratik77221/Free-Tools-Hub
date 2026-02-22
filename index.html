@@ -4,9 +4,9 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BG Remover — Bulk Image Background Remover</title>
+    <title>Base64 Converter — Image to Base64 Encoder/Decoder</title>
     <meta name="description"
-        content="Remove backgrounds from multiple images at once. 100% local processing, no server uploads. Download as transparent PNGs in a ZIP." />
+        content="Convert images to Base64 strings or decode Base64 back to images. 100% local processing in your browser." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -27,7 +27,7 @@
                             <path d="M21 15l-5-5L5 21" />
                         </svg>
                     </span>
-                    BG Remover
+                    Base64 Converter
                 </h1>
             </div>
             <div class="header-right">
@@ -46,7 +46,7 @@
                         <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />
                         <path d="M9 12l2 2 4-4" />
                     </svg>
-                    Remove Backgrounds
+                    Encode to Base64
                 </button>
                 <button id="downloadBtn" class="btn btn-download" disabled>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -77,6 +77,24 @@
             <input type="file" id="fileInput" multiple accept="image/jpeg,image/png,image/webp" />
         </div>
 
+        <!-- Decode Section -->
+        <div class="decode-container"
+            style="margin-top: 24px; padding: 24px; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 12px;">
+            <h3 style="margin:0; font-size:1.1rem; color:var(--text-primary);">Decode Base64 to Image</h3>
+            <textarea id="base64Input"
+                placeholder="Paste Base64 string here (e.g., data:image/png;base64,iVBORw0KGgo...)"
+                style="width:100%; height:80px; padding:10px; border-radius:var(--radius); border:1px solid var(--border-color); resize:vertical; font-family:monospace;"></textarea>
+            <button id="decodeBtn" class="btn btn-primary" style="align-self: flex-start;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                    <polyline points="16 6 12 2 8 6" />
+                    <line x1="12" y1="2" x2="12" y2="15" />
+                </svg>
+                Decode & Add to Gallery
+            </button>
+        </div>
+
         <!-- Progress Section -->
         <div id="progressSection" class="progress-section hidden">
             <div class="progress-info">
@@ -94,15 +112,6 @@
         <!-- Empty State -->
         <div id="emptyState" class="empty-state">
             <p>No images loaded yet. Drop some images above to get started.</p>
-        </div>
-    </div>
-
-    <!-- Model Loading Overlay -->
-    <div id="modelOverlay" class="model-overlay hidden">
-        <div class="model-overlay-content">
-            <div class="spinner-large"></div>
-            <p class="model-text">Loading AI model…</p>
-            <p class="model-subtext">First time may take a moment (~40 MB download, cached after).</p>
         </div>
     </div>
 

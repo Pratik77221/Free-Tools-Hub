@@ -144,53 +144,119 @@ fileInput.addEventListener('change', () => {
 // ---------- Process button ----------
 processBtn.addEventListener('click', async () => {
     if (isProcessing) return;
+
+    const pending = images.filter(i => i.status === 'pending');
+    if (pending.length === 0) return;
+
     isProcessing = true;
     updateButtons();
 
     progressSection.classList.remove('hidden');
     updateProgress();
 
-    const pending = images.filter(i => i.status === 'pending');
-    let modelShown = false;
+    const mode = document.querySelector('input[name="spriteMode"]:checked').value;
 
-    for (const img of pending) {
-        setCardStatus(img, 'processing');
+    try {
+        const zip = new JSZip();
 
-        try {
-            // Show model overlay only on the first image (model loads on first call)
-            if (!modelShown) {
-                modelOverlay.classList.remove('hidden');
-                modelShown = true;
-            }
+        if (mode === 'generate') {
+            const cols = parseInt(document.getElementById('genCols').value, 10) || 5;
+            const space = parseInt(document.getElementById('genSpace').value, 10) || 0;
 
-            const blob = await removeBackground(img.file, {
-                progress: (key, current, total) => {
-                    // Hide model overlay once inference starts
-                    if (key === 'compute:inference' && !modelOverlay.classList.contains('hidden')) {
-                        modelOverlay.classList.add('hidden');
-                    }
-                },
-                output: { format: 'image/png', quality: 1 },
+            // Load all pending images
+            const loadedImages = await Promise.all(pending.map(img => new Promise((resolve, reject) => {
+                const imgEl = new Image();
+                imgEl.onload = () => resolve({ img: imgEl, name: img.name });
+                imgEl.onerror = () => reject(new Error('Failed to load ' + img.name));
+                imgEl.src = img.originalUrl;
+            })));
+
+            // Find max width and height for a grid cell
+            let cellW = 0; let cellH = 0;
+            loadedImages.forEach(item => {
+                if (item.img.width > cellW) cellW = item.img.width;
+                if (item.img.height > cellH) cellH = item.img.height;
             });
 
-            // Ensure overlay is hidden after first successful call
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
+            const rows = Math.ceil(loadedImages.length / cols);
+            const totalW = (cols * cellW) + ((cols - 1) * space);
+            const totalH = (rows * cellH) + ((rows - 1) * space);
 
-            img.processedBlob = blob;
-            setCardStatus(img, 'done');
-            showProcessedImage(img);
-        } catch (err) {
-            console.error(`Error processing ${img.name}:`, err);
-            setCardStatus(img, 'error');
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
+            const canvas = document.createElement('canvas');
+            canvas.width = totalW;
+            canvas.height = totalH;
+            const ctx = canvas.getContext('2d');
+
+            loadedImages.forEach((item, index) => {
+                const r = Math.floor(index / cols);
+                const c = index % cols;
+                const x = c * (cellW + space);
+                const y = r * (cellH + space);
+                // Draw centered in cell
+                const dx = x + (cellW - item.img.width) / 2;
+                const dy = y + (cellH - item.img.height) / 2;
+                ctx.drawImage(item.img, dx, dy);
+
+                // update visual card
+                const pImg = pending[index];
+                pImg.status = 'done';
+                setCardStatus(pImg, 'done');
+                processed++;
+                updateProgress();
+            });
+
+            const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+            zip.file('spritesheet.png', blob);
+
+        } else {
+            // Extract mode
+            const extW = parseInt(document.getElementById('extW').value, 10) || 32;
+            const extH = parseInt(document.getElementById('extH').value, 10) || 32;
+
+            for (let i = 0; i < pending.length; i++) {
+                const pImg = pending[i];
+                setCardStatus(pImg, 'processing');
+
+                const imgEl = new Image();
+                await new Promise((res, rej) => {
+                    imgEl.onload = res;
+                    imgEl.onerror = rej;
+                    imgEl.src = pImg.originalUrl;
+                });
+
+                const cols = Math.floor(imgEl.width / extW);
+                const rows = Math.floor(imgEl.height / extH);
+
+                const canvas = document.createElement('canvas');
+                canvas.width = extW;
+                canvas.height = extH;
+                const ctx = canvas.getContext('2d');
+
+                const baseName = pImg.name.replace(/\.[^/.]+$/, '');
+
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        ctx.clearRect(0, 0, extW, extH);
+                        ctx.drawImage(imgEl, c * extW, r * extH, extW, extH, 0, 0, extW, extH);
+                        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+                        zip.file(`${baseName}_sprite_${r}_${c}.png`, blob);
+                    }
+                }
+
+                pImg.status = 'done';
+                setCardStatus(pImg, 'done');
+                processed++;
+                updateProgress();
             }
         }
 
-        updateProgress();
-        updateButtons();
+        // Auto download the ZIP after processing
+        const content = await zip.generateAsync({ type: 'blob' });
+        saveAs(content, mode === 'generate' ? 'spritesheet.zip' : 'extracted_sprites.zip');
+
+    } catch (err) {
+        console.error('Sprite Sheet Error:', err);
+        alert('An error occurred during Sprite Sheet processing.');
     }
 
     isProcessing = false;
@@ -199,26 +265,7 @@ processBtn.addEventListener('click', async () => {
 
 // ---------- Download ZIP ----------
 downloadBtn.addEventListener('click', async () => {
-    const doneImages = images.filter(i => i.status === 'done');
-    if (doneImages.length === 0) return;
-
-    downloadBtn.disabled = true;
-
-    try {
-        const zip = new JSZip();
-        for (const img of doneImages) {
-            const baseName = img.name.replace(/\.[^/.]+$/, '');
-            zip.file(`${baseName}_no_bg.png`, img.processedBlob);
-        }
-
-        const content = await zip.generateAsync({ type: 'blob' });
-        saveAs(content, 'bg_removed_images.zip');
-    } catch (err) {
-        console.error('Error creating ZIP:', err);
-        alert('Failed to create ZIP. Check console for details.');
-    }
-
-    downloadBtn.disabled = false;
+    alert("Result was already downloaded automatically! Clear and process again to redownload.");
 });
 
 // ---------- Clear ----------

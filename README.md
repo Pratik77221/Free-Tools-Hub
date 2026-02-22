@@ -35,6 +35,8 @@ So we built our own. **100% free. 100% open source. 100% yours.**
 | Tool | Description | Status | Link |
 |------|-------------|--------|------|
 | 🖼️ **Image Background Remover** | Bulk remove backgrounds from images. Processes locally in your browser — nothing gets uploaded. Download as transparent PNGs in a ZIP. | ✅ Live | [View Branch](https://github.com/Pratik77221/bgremover/tree/Image-bgremover) |
+| 🗜️ **Image Compressor** | Compress images without losing quality. All processing happens locally in your browser. | ✅ Live | [View Branch](https://github.com/Pratik77221/bgremover/tree/image-compressor) |
+| 🔄 **Image Converter** | Convert images between formats (PNG, JPG, WebP, etc.). Fast, local processing with no uploads. | ✅ Live | [View Branch](https://github.com/Pratik77221/bgremover/tree/image-converter) |
 
 ---
 
@@ -42,8 +44,7 @@ So we built our own. **100% free. 100% open source. 100% yours.**
 
 We're actively working on more tools:
 
-- 📁 **Image Compressor** — Compress images without losing quality
-- 📄 **PDF Tools** — Merge, split, compress PDFs
+-  **PDF Tools** — Merge, split, compress PDFs
 - 🎬 **Video Compressor** — Reduce video file sizes
 - 🔊 **Audio Converter** — Convert between audio formats
 - 📐 **Image Resizer** — Batch resize images

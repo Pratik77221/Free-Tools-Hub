@@ -3,7 +3,7 @@
    All processing is 100% local in the browser.
    ============================================= */
 
-import { removeBackground } from '@imgly/background-removal';
+
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
@@ -19,7 +19,7 @@ const progressBar = document.getElementById('progressBar');
 const processBtn = document.getElementById('processBtn');
 const downloadBtn = document.getElementById('downloadBtn');
 const clearBtn = document.getElementById('clearBtn');
-const modelOverlay = document.getElementById('modelOverlay');
+const pixelSizeInput = document.getElementById('pixelSize');
 
 // ---------- State ----------
 let images = [];      // { id, file, name, originalUrl, processedBlob, status }
@@ -98,9 +98,17 @@ function setCardStatus(img, status) {
 
 function showProcessedImage(img) {
     const preview = document.getElementById(`preview-${img.id}`);
-    preview.classList.add('transparent-bg');
     const imgEl = preview.querySelector('img');
     imgEl.src = URL.createObjectURL(img.processedBlob);
+
+    const sizeSpan = document.createElement('span');
+    sizeSpan.style.display = 'block';
+    sizeSpan.style.fontSize = '0.7rem';
+    sizeSpan.style.color = 'var(--success)';
+    sizeSpan.style.fontWeight = '600';
+    sizeSpan.style.marginTop = '4px';
+    sizeSpan.textContent = `Pixelated`;
+    preview.parentElement.querySelector('.image-card-info').appendChild(sizeSpan);
 }
 
 // ---------- File handling ----------
@@ -141,6 +149,48 @@ fileInput.addEventListener('change', () => {
     fileInput.value = '';
 });
 
+// ---------- Pixelation Logic ----------
+function pixelateImage(file, pixelSize) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+
+            // 1. Draw to small canvas
+            let smallW = Math.max(1, Math.floor(img.width / pixelSize));
+            let smallH = Math.max(1, Math.floor(img.height / pixelSize));
+
+            const smallCanvas = document.createElement('canvas');
+            smallCanvas.width = smallW;
+            smallCanvas.height = smallH;
+            const smallCtx = smallCanvas.getContext('2d');
+            smallCtx.drawImage(img, 0, 0, smallW, smallH);
+
+            // 2. Scale back up to original size
+            const finalCanvas = document.createElement('canvas');
+            finalCanvas.width = img.width;
+            finalCanvas.height = img.height;
+            const finalCtx = finalCanvas.getContext('2d');
+
+            finalCtx.imageSmoothingEnabled = false; // Disable smoothing to get hard pixel edges
+            finalCtx.mozImageSmoothingEnabled = false;
+            finalCtx.webkitImageSmoothingEnabled = false;
+
+            finalCtx.drawImage(smallCanvas, 0, 0, smallW, smallH, 0, 0, img.width, img.height);
+
+            finalCanvas.toBlob((blob) => {
+                if (blob) resolve({ blob });
+                else reject(new Error('Canvas toBlob failed'));
+            }, file.type, 0.9);
+        };
+
+        img.onerror = () => reject(new Error('Failed to load image for pixelation'));
+        img.src = url;
+    });
+}
+
 // ---------- Process button ----------
 processBtn.addEventListener('click', async () => {
     if (isProcessing) return;
@@ -151,42 +201,22 @@ processBtn.addEventListener('click', async () => {
     updateProgress();
 
     const pending = images.filter(i => i.status === 'pending');
-    let modelShown = false;
+
+    const pSize = parseInt(pixelSizeInput.value, 10) || 8;
 
     for (const img of pending) {
         setCardStatus(img, 'processing');
 
         try {
-            // Show model overlay only on the first image (model loads on first call)
-            if (!modelShown) {
-                modelOverlay.classList.remove('hidden');
-                modelShown = true;
-            }
+            const result = await pixelateImage(img.file, pSize);
 
-            const blob = await removeBackground(img.file, {
-                progress: (key, current, total) => {
-                    // Hide model overlay once inference starts
-                    if (key === 'compute:inference' && !modelOverlay.classList.contains('hidden')) {
-                        modelOverlay.classList.add('hidden');
-                    }
-                },
-                output: { format: 'image/png', quality: 1 },
-            });
+            img.processedBlob = result.blob;
 
-            // Ensure overlay is hidden after first successful call
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
-
-            img.processedBlob = blob;
             setCardStatus(img, 'done');
             showProcessedImage(img);
         } catch (err) {
-            console.error(`Error processing ${img.name}:`, err);
+            console.error(`Error pixelating ${img.name}:`, err);
             setCardStatus(img, 'error');
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
         }
 
         updateProgress();
@@ -208,11 +238,13 @@ downloadBtn.addEventListener('click', async () => {
         const zip = new JSZip();
         for (const img of doneImages) {
             const baseName = img.name.replace(/\.[^/.]+$/, '');
-            zip.file(`${baseName}_no_bg.png`, img.processedBlob);
+            let ext = img.file.type.split('/')[1];
+            if (ext === 'jpeg') ext = 'jpg';
+            zip.file(`${baseName}_pixel_art.${ext}`, img.processedBlob);
         }
 
         const content = await zip.generateAsync({ type: 'blob' });
-        saveAs(content, 'bg_removed_images.zip');
+        saveAs(content, 'pixel_art_images.zip');
     } catch (err) {
         console.error('Error creating ZIP:', err);
         alert('Failed to create ZIP. Check console for details.');

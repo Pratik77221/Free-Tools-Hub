@@ -3,7 +3,7 @@
    All processing is 100% local in the browser.
    ============================================= */
 
-import { removeBackground } from '@imgly/background-removal';
+
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
@@ -19,7 +19,7 @@ const progressBar = document.getElementById('progressBar');
 const processBtn = document.getElementById('processBtn');
 const downloadBtn = document.getElementById('downloadBtn');
 const clearBtn = document.getElementById('clearBtn');
-const modelOverlay = document.getElementById('modelOverlay');
+const heightInput = document.getElementById('heightInput');
 
 // ---------- State ----------
 let images = [];      // { id, file, name, originalUrl, processedBlob, status }
@@ -98,9 +98,18 @@ function setCardStatus(img, status) {
 
 function showProcessedImage(img) {
     const preview = document.getElementById(`preview-${img.id}`);
-    preview.classList.add('transparent-bg');
     const imgEl = preview.querySelector('img');
     imgEl.src = URL.createObjectURL(img.processedBlob);
+
+    const sizeSpan = document.createElement('span');
+    sizeSpan.style.display = 'block';
+    sizeSpan.style.fontSize = '0.7rem';
+    sizeSpan.style.color = 'var(--success)';
+    sizeSpan.style.fontWeight = '600';
+    sizeSpan.style.marginTop = '4px';
+    sizeSpan.textContent = `Resized: ${img.newWidth}x${img.newHeight}`;
+
+    preview.parentElement.querySelector('.image-card-info').appendChild(sizeSpan);
 }
 
 // ---------- File handling ----------
@@ -141,6 +150,52 @@ fileInput.addEventListener('change', () => {
     fileInput.value = '';
 });
 
+// ---------- Resizing Logic ----------
+function resizeImage(file, targetWidth, targetHeight) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+
+            let finalWidth = img.width;
+            let finalHeight = img.height;
+
+            if (targetWidth && targetHeight) {
+                finalWidth = targetWidth;
+                finalHeight = targetHeight;
+            } else if (targetWidth) {
+                finalWidth = targetWidth;
+                finalHeight = Math.round((img.height / img.width) * targetWidth);
+            } else if (targetHeight) {
+                finalHeight = targetHeight;
+                finalWidth = Math.round((img.width / img.height) * targetHeight);
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = finalWidth;
+            canvas.height = finalHeight;
+            const ctx = canvas.getContext('2d');
+
+            // For JPEGs, fill background with white (if transparent PNG is uploaded and converted, though here we keep original type)
+            if (file.type === 'image/jpeg') {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, finalWidth, finalHeight);
+            }
+            ctx.drawImage(img, 0, 0, finalWidth, finalHeight);
+
+            canvas.toBlob((blob) => {
+                if (blob) resolve({ blob, newWidth: finalWidth, newHeight: finalHeight });
+                else reject(new Error('Canvas toBlob failed'));
+            }, file.type, 0.9);
+        };
+
+        img.onerror = () => reject(new Error('Failed to load image for resizing'));
+        img.src = url;
+    });
+}
+
 // ---------- Process button ----------
 processBtn.addEventListener('click', async () => {
     if (isProcessing) return;
@@ -151,42 +206,25 @@ processBtn.addEventListener('click', async () => {
     updateProgress();
 
     const pending = images.filter(i => i.status === 'pending');
-    let modelShown = false;
+
+    const targetW = parseInt(widthInput.value, 10) || null;
+    const targetH = parseInt(heightInput.value, 10) || null;
 
     for (const img of pending) {
         setCardStatus(img, 'processing');
 
         try {
-            // Show model overlay only on the first image (model loads on first call)
-            if (!modelShown) {
-                modelOverlay.classList.remove('hidden');
-                modelShown = true;
-            }
+            const result = await resizeImage(img.file, targetW, targetH);
 
-            const blob = await removeBackground(img.file, {
-                progress: (key, current, total) => {
-                    // Hide model overlay once inference starts
-                    if (key === 'compute:inference' && !modelOverlay.classList.contains('hidden')) {
-                        modelOverlay.classList.add('hidden');
-                    }
-                },
-                output: { format: 'image/png', quality: 1 },
-            });
+            img.processedBlob = result.blob;
+            img.newWidth = result.newWidth;
+            img.newHeight = result.newHeight;
 
-            // Ensure overlay is hidden after first successful call
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
-
-            img.processedBlob = blob;
             setCardStatus(img, 'done');
             showProcessedImage(img);
         } catch (err) {
-            console.error(`Error processing ${img.name}:`, err);
+            console.error(`Error resizing ${img.name}:`, err);
             setCardStatus(img, 'error');
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
         }
 
         updateProgress();
@@ -208,11 +246,13 @@ downloadBtn.addEventListener('click', async () => {
         const zip = new JSZip();
         for (const img of doneImages) {
             const baseName = img.name.replace(/\.[^/.]+$/, '');
-            zip.file(`${baseName}_no_bg.png`, img.processedBlob);
+            let ext = img.file.type.split('/')[1];
+            if (ext === 'jpeg') ext = 'jpg';
+            zip.file(`${baseName}_resized.${ext}`, img.processedBlob);
         }
 
         const content = await zip.generateAsync({ type: 'blob' });
-        saveAs(content, 'bg_removed_images.zip');
+        saveAs(content, 'resized_images.zip');
     } catch (err) {
         console.error('Error creating ZIP:', err);
         alert('Failed to create ZIP. Check console for details.');

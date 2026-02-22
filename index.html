@@ -4,9 +4,9 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Image Compressor — Bulk Image Compressor</title>
+    <title>Image Converter — Bulk Image Converter</title>
     <meta name="description"
-        content="Compress multiple images at once. 100% local processing, no server uploads. Download as optimized images in a ZIP." />
+        content="Convert multiple images to any format at once. 100% local processing, no server uploads. Download as converted images in a ZIP." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -27,7 +27,7 @@
                             <path d="M21 15l-5-5L5 21" />
                         </svg>
                     </span>
-                    Image Compressor
+                    Image Converter
                 </h1>
             </div>
             <div class="header-right">
@@ -40,13 +40,14 @@
                     </svg>
                     Clear All
                 </button>
+
                 <button id="processBtn" class="btn btn-primary" disabled>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                         stroke-linecap="round" stroke-linejoin="round">
                         <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />
                         <path d="M9 12l2 2 4-4" />
                     </svg>
-                    Compress Images
+                    Convert Images
                 </button>
                 <button id="downloadBtn" class="btn btn-download" disabled>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -72,9 +73,24 @@
                     </svg>
                 </div>
                 <p class="drop-text">Drag &amp; drop images here</p>
-                <p class="drop-subtext">or click to browse &bull; JPG, PNG, WEBP supported</p>
+                <p class="drop-subtext">or click to browse &bull; Any image format supported</p>
             </div>
-            <input type="file" id="fileInput" multiple accept="image/jpeg,image/png,image/webp" />
+            <input type="file" id="fileInput" multiple accept="image/*" />
+        </div>
+
+        <!-- Mode Selection -->
+        <div class="format-container"
+            style="margin-top: 24px; text-align: center; display: flex; align-items: center; justify-content: center; gap: 12px;">
+            <label for="formatSelect" style="font-weight: 500; color: var(--text-secondary);">Output Format:</label>
+            <select id="formatSelect" class="format-select" style="min-width: 150px;">
+                <option value="png">PNG</option>
+                <option value="jpeg">JPG</option>
+                <option value="webp">WEBP</option>
+                <option value="gif">GIF</option>
+                <option value="bmp">BMP</option>
+                <option value="ico">ICO</option>
+                <option value="tiff">TIFF</option>
+            </select>
         </div>
 
         <!-- Progress Section -->

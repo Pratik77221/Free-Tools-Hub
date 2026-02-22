@@ -3,7 +3,6 @@
    All processing is 100% local in the browser.
    ============================================= */
 
-import imageCompression from 'browser-image-compression';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
@@ -19,6 +18,7 @@ const progressBar = document.getElementById('progressBar');
 const processBtn = document.getElementById('processBtn');
 const downloadBtn = document.getElementById('downloadBtn');
 const clearBtn = document.getElementById('clearBtn');
+const formatSelect = document.getElementById('formatSelect');
 
 
 // ---------- State ----------
@@ -91,7 +91,10 @@ function createCard(img) {
     dlBtn.addEventListener('click', () => {
         if (img.processedBlob) {
             const baseName = img.name.replace(/\.[^/.]+$/, '');
-            saveAs(img.processedBlob, `${baseName}_compressed.jpg`);
+            const targetFormat = formatSelect.value;
+            let ext = targetFormat;
+            if (targetFormat === 'jpeg') ext = 'jpg';
+            saveAs(img.processedBlob, `${baseName}_converted.${ext}`);
         }
     });
 }
@@ -139,8 +142,7 @@ function showProcessedImage(img) {
 
 // ---------- File handling ----------
 function addFiles(files) {
-    const validTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    const newFiles = Array.from(files).filter(f => validTypes.includes(f.type));
+    const newFiles = Array.from(files).filter(f => f.type.startsWith('image/'));
     if (newFiles.length === 0) return;
 
     newFiles.forEach(file => {
@@ -158,6 +160,46 @@ function addFiles(files) {
 
     toggleEmptyState();
     updateButtons();
+}
+
+function convertImageToBlob(file, targetFormat) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+
+            // Fill background with white for formats that don't support transparency
+            if (targetFormat === 'jpeg') {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+
+            ctx.drawImage(img, 0, 0);
+
+            canvas.toBlob(
+                (blob) => {
+                    if (blob) resolve(blob);
+                    else reject(new Error('Canvas toBlob failed'));
+                },
+                `image/${targetFormat}`,
+                0.9 // Quality for formats that support it (JPEG, WEBP)
+            );
+        };
+
+        img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error('Failed to load image for conversion'));
+        };
+
+        img.src = url;
+    });
 }
 
 // ---------- Drag & Drop ----------
@@ -185,20 +227,12 @@ processBtn.addEventListener('click', async () => {
     updateProgress();
 
     const pending = images.filter(i => i.status === 'pending');
+    const targetFormat = formatSelect.value;
     for (const img of pending) {
         setCardStatus(img, 'processing');
 
         try {
-            const options = {
-                maxSizeMB: 1,
-                maxWidthOrHeight: 1920,
-                useWebWorker: true,
-                onProgress: (progress) => {
-                    // Update progress conditionally if needed
-                }
-            };
-
-            const blob = await imageCompression(img.file, options);
+            const blob = await convertImageToBlob(img.file, targetFormat);
 
             img.processedBlob = blob;
             setCardStatus(img, 'done');
@@ -227,11 +261,14 @@ downloadBtn.addEventListener('click', async () => {
         const zip = new JSZip();
         for (const img of doneImages) {
             const baseName = img.name.replace(/\.[^/.]+$/, '');
-            zip.file(`${baseName}_compressed.jpg`, img.processedBlob);
+            const targetFormat = formatSelect.value;
+            let ext = targetFormat;
+            if (targetFormat === 'jpeg') ext = 'jpg';
+            zip.file(`${baseName}_converted.${ext}`, img.processedBlob);
         }
 
         const content = await zip.generateAsync({ type: 'blob' });
-        saveAs(content, 'compressed_images.zip');
+        saveAs(content, 'converted_images.zip');
     } catch (err) {
         console.error('Error creating ZIP:', err);
         alert('Failed to create ZIP. Check console for details.');

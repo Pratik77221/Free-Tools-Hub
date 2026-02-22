@@ -3,7 +3,7 @@
    All processing is 100% local in the browser.
    ============================================= */
 
-import { removeBackground } from '@imgly/background-removal';
+
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
@@ -19,7 +19,10 @@ const progressBar = document.getElementById('progressBar');
 const processBtn = document.getElementById('processBtn');
 const downloadBtn = document.getElementById('downloadBtn');
 const clearBtn = document.getElementById('clearBtn');
-const modelOverlay = document.getElementById('modelOverlay');
+const wmTextInput = document.getElementById('wmText');
+const wmColorInput = document.getElementById('wmColor');
+const wmSizeInput = document.getElementById('wmSize');
+const wmPosSelect = document.getElementById('wmPos');
 
 // ---------- State ----------
 let images = [];      // { id, file, name, originalUrl, processedBlob, status }
@@ -98,9 +101,17 @@ function setCardStatus(img, status) {
 
 function showProcessedImage(img) {
     const preview = document.getElementById(`preview-${img.id}`);
-    preview.classList.add('transparent-bg');
     const imgEl = preview.querySelector('img');
     imgEl.src = URL.createObjectURL(img.processedBlob);
+
+    const sizeSpan = document.createElement('span');
+    sizeSpan.style.display = 'block';
+    sizeSpan.style.fontSize = '0.7rem';
+    sizeSpan.style.color = 'var(--success)';
+    sizeSpan.style.fontWeight = '600';
+    sizeSpan.style.marginTop = '4px';
+    sizeSpan.textContent = `Watermarked`;
+    preview.parentElement.querySelector('.image-card-info').appendChild(sizeSpan);
 }
 
 // ---------- File handling ----------
@@ -141,6 +152,81 @@ fileInput.addEventListener('change', () => {
     fileInput.value = '';
 });
 
+// ---------- Watermarking Logic ----------
+function watermarkImage(file, text, color, sizePct, pos) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+
+            // Draw original image
+            ctx.drawImage(img, 0, 0);
+
+            // Calculate font size based on image height and percentage
+            const fontSize = Math.max(12, Math.floor(img.height * (sizePct / 100)));
+            ctx.font = `bold ${fontSize}px sans-serif`;
+            ctx.fillStyle = color;
+            ctx.textBaseline = 'top';
+
+            // Optional text shadow for readability
+            ctx.shadowColor = "rgba(0,0,0,0.5)";
+            ctx.shadowBlur = Math.max(2, fontSize * 0.1);
+            ctx.shadowOffsetX = 2;
+            ctx.shadowOffsetY = 2;
+
+            const textMetrics = ctx.measureText(text);
+            const textWidth = textMetrics.width;
+
+            // Standard padding
+            const pad = fontSize * 0.5;
+
+            let x = 0;
+            let y = 0;
+
+            switch (pos) {
+                case 'bottom-right':
+                    x = canvas.width - textWidth - pad;
+                    y = canvas.height - fontSize - pad;
+                    break;
+                case 'bottom-left':
+                    x = pad;
+                    y = canvas.height - fontSize - pad;
+                    break;
+                case 'top-right':
+                    x = canvas.width - textWidth - pad;
+                    y = pad;
+                    break;
+                case 'top-left':
+                    x = pad;
+                    y = pad;
+                    break;
+                case 'center':
+                    x = (canvas.width - textWidth) / 2;
+                    y = (canvas.height - fontSize) / 2;
+                    break;
+            }
+
+            // Draw text
+            ctx.fillText(text, x, y);
+
+            canvas.toBlob((blob) => {
+                if (blob) resolve({ blob });
+                else reject(new Error('Canvas toBlob failed'));
+            }, file.type, 0.9);
+        };
+
+        img.onerror = () => reject(new Error('Failed to load image for watermarking'));
+        img.src = url;
+    });
+}
+
 // ---------- Process button ----------
 processBtn.addEventListener('click', async () => {
     if (isProcessing) return;
@@ -151,42 +237,25 @@ processBtn.addEventListener('click', async () => {
     updateProgress();
 
     const pending = images.filter(i => i.status === 'pending');
-    let modelShown = false;
+
+    const text = wmTextInput.value || 'Watermark';
+    const color = wmColorInput.value || '#ffffff';
+    const sizePct = parseInt(wmSizeInput.value, 10) || 5;
+    const pos = wmPosSelect.value || 'bottom-right';
 
     for (const img of pending) {
         setCardStatus(img, 'processing');
 
         try {
-            // Show model overlay only on the first image (model loads on first call)
-            if (!modelShown) {
-                modelOverlay.classList.remove('hidden');
-                modelShown = true;
-            }
+            const result = await watermarkImage(img.file, text, color, sizePct, pos);
 
-            const blob = await removeBackground(img.file, {
-                progress: (key, current, total) => {
-                    // Hide model overlay once inference starts
-                    if (key === 'compute:inference' && !modelOverlay.classList.contains('hidden')) {
-                        modelOverlay.classList.add('hidden');
-                    }
-                },
-                output: { format: 'image/png', quality: 1 },
-            });
+            img.processedBlob = result.blob;
 
-            // Ensure overlay is hidden after first successful call
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
-
-            img.processedBlob = blob;
             setCardStatus(img, 'done');
             showProcessedImage(img);
         } catch (err) {
-            console.error(`Error processing ${img.name}:`, err);
+            console.error(`Error watermarking ${img.name}:`, err);
             setCardStatus(img, 'error');
-            if (!modelOverlay.classList.contains('hidden')) {
-                modelOverlay.classList.add('hidden');
-            }
         }
 
         updateProgress();
@@ -208,11 +277,13 @@ downloadBtn.addEventListener('click', async () => {
         const zip = new JSZip();
         for (const img of doneImages) {
             const baseName = img.name.replace(/\.[^/.]+$/, '');
-            zip.file(`${baseName}_no_bg.png`, img.processedBlob);
+            let ext = img.file.type.split('/')[1];
+            if (ext === 'jpeg') ext = 'jpg';
+            zip.file(`${baseName}_watermarked.${ext}`, img.processedBlob);
         }
 
         const content = await zip.generateAsync({ type: 'blob' });
-        saveAs(content, 'bg_removed_images.zip');
+        saveAs(content, 'watermarked_images.zip');
     } catch (err) {
         console.error('Error creating ZIP:', err);
         alert('Failed to create ZIP. Check console for details.');

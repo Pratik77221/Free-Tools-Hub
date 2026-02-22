@@ -4,9 +4,9 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BG Remover — Bulk Image Background Remover</title>
+    <title>Image Watermarker — Bulk Image Watermarker</title>
     <meta name="description"
-        content="Remove backgrounds from multiple images at once. 100% local processing, no server uploads. Download as transparent PNGs in a ZIP." />
+        content="Add watermarks to multiple images at once. 100% local processing, no server uploads. Download as watermarked images in a ZIP." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -27,7 +27,7 @@
                             <path d="M21 15l-5-5L5 21" />
                         </svg>
                     </span>
-                    BG Remover
+                    Image Watermarker
                 </h1>
             </div>
             <div class="header-right">
@@ -46,7 +46,7 @@
                         <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />
                         <path d="M9 12l2 2 4-4" />
                     </svg>
-                    Remove Backgrounds
+                    Add Watermarks
                 </button>
                 <button id="downloadBtn" class="btn btn-download" disabled>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -77,6 +77,35 @@
             <input type="file" id="fileInput" multiple accept="image/jpeg,image/png,image/webp" />
         </div>
 
+        <!-- Watermark Options -->
+        <div class="watermark-container"
+            style="margin-top: 24px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 16px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <label for="wmText" style="font-weight: 500; color: var(--text-secondary);">Text:</label>
+                <input type="text" id="wmText" class="format-select" style="width: 150px;" value="© MyBrand" />
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <label for="wmColor" style="font-weight: 500; color: var(--text-secondary);">Color:</label>
+                <input type="color" id="wmColor" value="#ffffff"
+                    style="background:none;border:none;cursor:pointer;padding:0;width:30px;height:30px;" />
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <label for="wmSize" style="font-weight: 500; color: var(--text-secondary);">Size (%):</label>
+                <input type="number" id="wmSize" class="format-select" style="width: 70px;" value="5" min="1"
+                    max="50" />
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <label for="wmPos" style="font-weight: 500; color: var(--text-secondary);">Position:</label>
+                <select id="wmPos" class="format-select">
+                    <option value="bottom-right">Bottom Right</option>
+                    <option value="bottom-left">Bottom Left</option>
+                    <option value="top-right">Top Right</option>
+                    <option value="top-left">Top Left</option>
+                    <option value="center">Center</option>
+                </select>
+            </div>
+        </div>
+
         <!-- Progress Section -->
         <div id="progressSection" class="progress-section hidden">
             <div class="progress-info">
@@ -94,15 +123,6 @@
         <!-- Empty State -->
         <div id="emptyState" class="empty-state">
             <p>No images loaded yet. Drop some images above to get started.</p>
-        </div>
-    </div>
-
-    <!-- Model Loading Overlay -->
-    <div id="modelOverlay" class="model-overlay hidden">
-        <div class="model-overlay-content">
-            <div class="spinner-large"></div>
-            <p class="model-text">Loading AI model…</p>
-            <p class="model-subtext">First time may take a moment (~40 MB download, cached after).</p>
         </div>
     </div>
 
